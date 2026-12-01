@@ -1,5 +1,6 @@
 // Japanese audio (server TTS with browser fallback), speech recognition and tiny sound effects.
 import { apiBlob } from '../api.js'
+import { loadClip, saveClip } from './store.js'
 
 let jaVoice = null
 function pickVoice() {
@@ -32,7 +33,11 @@ export async function say(text, rate = 0.85) {
     try {
       let url = audioCache.get(key)
       if (!url) {
-        const blob = await apiBlob(`/api/tts?text=${encodeURIComponent(text)}&slow=${slow}`)
+        let blob = await loadClip(key) // downloaded earlier: works offline
+        if (!blob) {
+          blob = await apiBlob(`/api/tts?text=${encodeURIComponent(text)}&slow=${slow}`)
+          saveClip(key, blob).catch(() => {})
+        }
         url = URL.createObjectURL(blob)
         audioCache.set(key, url)
       }
@@ -62,20 +67,54 @@ function browserSay(text, rate) {
 const SR = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null
 export const recognitionSupported = () => !!SR
 
-// Resolves with the best transcript, or rejects with an error code like "no-speech" / "not-allowed".
-export function listen() {
-  return new Promise((resolve, reject) => {
-    if (!SR) return reject(new Error('unsupported'))
-    const r = new SR()
-    r.lang = 'ja-JP'
-    r.interimResults = false
-    r.maxAlternatives = 3
-    let got = false
-    r.onresult = (e) => { got = true; resolve(e.results[0][0].transcript) }
-    r.onerror = (e) => reject(new Error(e.error || 'error'))
-    r.onend = () => { if (!got) reject(new Error('no-speech')) }
-    r.start()
-  })
+// Press-to-talk: keeps the microphone open until stop() is called (the browser normally cuts off after a short pause,
+// so we restart it silently). Calls onText(finalText, interimText) while talking and onEnd(transcript) when it stops.
+// Returns { stop() }, or null if speech recognition is not supported.
+const MAX_LISTEN_MS = 45000 // safety: never leave the microphone open forever
+
+export function startListening({ onText, onEnd, onError }) {
+  if (!SR) { onError('unsupported'); return null }
+  const r = new SR()
+  r.lang = 'ja-JP'
+  r.continuous = true
+  r.interimResults = true
+  r.maxAlternatives = 1
+  let finalText = ''
+  let lastInterim = ''
+  let wantStop = false
+  let failed = false
+  let restarts = 0
+  let done = false
+
+  const finish = () => {
+    if (done) return
+    done = true
+    clearTimeout(timer)
+    if (!failed) onEnd((finalText || lastInterim).trim())
+  }
+  const timer = setTimeout(() => { wantStop = true; try { r.stop() } catch { /* already stopped */ } }, MAX_LISTEN_MS)
+
+  r.onresult = (e) => {
+    let interim = ''
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript
+      if (e.results[i].isFinal) finalText += t
+      else interim += t
+    }
+    lastInterim = interim
+    onText(finalText, interim)
+  }
+  r.onerror = (e) => {
+    if (e.error === 'no-speech' || e.error === 'aborted') return // keep waiting for the learner
+    failed = true; wantStop = true
+    onError(e.error || 'error')
+  }
+  r.onend = () => {
+    if (!wantStop && restarts < 30) { restarts += 1; try { r.start(); return } catch { /* fall through */ } }
+    finish()
+  }
+  try { r.start() } catch { onError('error'); return null }
+  return { stop() { wantStop = true; try { r.stop() } catch { finish() } } }
 }
 
 let ctx = null

@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react'
-import { api } from '../api.js'
 import Mascot from '../components/Mascot.jsx'
 import ChatSheet from '../components/ChatSheet.jsx'
+import { usage } from '../lib/store.js'
 
-export default function Home({ user, level, plan, onLogout, onStart, refreshKey }) {
-  const [p, setP] = useState(null)
+const mb = (n) => (n / 1048576).toFixed(1)
+
+export default function Home({ user, level, plan, progress, online, pendingCount, install, onInstall, onLogout, onStart, packReady }) {
   const [chat, setChat] = useState(false)
-  useEffect(() => { api('/api/progress').then(setP).catch(() => {}) }, [refreshKey])
-  const done = p?.levels?.[level]
+  const [store, setStore] = useState(null)
+  useEffect(() => { usage().then(setStore) }, [packReady, pendingCount])
+  const p = progress || { streak: 0, total_xp: 0, levels: {} }
+  const done = p.levels?.[level]
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone && !window.matchMedia('(display-mode: standalone)').matches
 
   return (
     <div className="app center">
@@ -16,9 +20,12 @@ export default function Home({ user, level, plan, onLogout, onStart, refreshKey 
         <button className="btn link" style={{ width: 'auto' }} onClick={onLogout}>Log out</button>
       </div>
 
+      {!online && <div className="banner off">📴 Offline mode. Your lesson still works and your progress is saved on this phone.</div>}
+      {pendingCount > 0 && <div className="banner wait">⏳ {pendingCount} lesson{pendingCount > 1 ? 's' : ''} waiting to sync{online ? '…' : ' (will sync when online)'}</div>}
+
       <div className="topstats">
-        <div title="Day streak">🔥 <b>{p ? p.streak : 0}</b></div>
-        <div title="Total XP">⭐ <b>{p ? p.total_xp : 0}</b></div>
+        <div title="Day streak">🔥 <b>{p.streak}</b></div>
+        <div title="Total XP">⭐ <b>{p.total_xp}</b></div>
         <div className="chip" style={{ margin: 0 }}>{level}</div>
       </div>
 
@@ -37,10 +44,15 @@ export default function Home({ user, level, plan, onLogout, onStart, refreshKey 
       </div>
 
       <button className="btn" onClick={onStart}>{done ? 'Practise Lesson 1 again' : `Start ${level} Lesson 1`}</button>
+      {!packReady && online && <p style={{ fontSize: 13 }}>Downloading the lesson for offline use…</p>}
+      {packReady && <p style={{ fontSize: 13 }}>✓ Lesson saved on this phone{store && store.used ? ` · ${mb(store.used)} MB used` : ''}</p>}
+
+      {install && <button className="btn ghost" style={{ marginTop: 8 }} onClick={onInstall}>📲 Install NIHON on this device</button>}
+      {!install && ios && <p className="note">To install: tap the Share button, then “Add to Home Screen”.</p>}
       <p style={{ fontSize: 13 }}>Log out and back in to choose a different level.</p>
       <div style={{ height: 56 }} />
       <button className="fab" onClick={() => setChat(true)}>💬 Ask Taro</button>
-      {chat && <ChatSheet onClose={() => setChat(false)} />}
+      {chat && <ChatSheet level={level} online={online} onClose={() => setChat(false)} />}
     </div>
   )
 }

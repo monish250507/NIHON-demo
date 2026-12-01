@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../api.js'
-import { hasJapaneseVoice, listen, recognitionSupported, say, sfx } from '../lib/media.js'
+import { hasJapaneseVoice, recognitionSupported, say, sfx, startListening, stopAudio } from '../lib/media.js'
 
 // Every exercise reports its current answer with onAnswer(value | null).
 // The player decides when to check it, so all exercises share one CHECK button.
@@ -71,7 +70,7 @@ export function Choice({ ex, onAnswer, locked, showRomaji }) {
   )
 }
 
-export function Match({ ex, attemptId, onAnswer, locked }) {
+export function Match({ ex, checkPair, onAnswer, locked }) {
   const [left, setLeft] = useState(null)
   const [done, setDone] = useState({}) // jp -> en
   const [bad, setBad] = useState(null)
@@ -82,7 +81,7 @@ export function Match({ ex, attemptId, onAnswer, locked }) {
     if (!left || locked) return
     const l = left
     sfx.tap()
-    const { match } = await api(`/api/attempt/${attemptId}/pair`, { method: 'POST', body: { exercise_id: ex.id, left: l, right: r } })
+    const match = checkPair(ex.id, l, r) // checked on the device, so it works offline
     if (match) {
       sfx.correct()
       const next = { ...done, [l]: r }
@@ -155,21 +154,40 @@ export function TypeHear({ ex, onAnswer, locked }) {
 
 export function Speak({ ex, onAnswer, locked }) {
   const [state, setState] = useState('idle') // idle | listening | heard | error
+  const [live, setLive] = useState('')
   const [heard, setHeard] = useState('')
   const [msg, setMsg] = useState('')
-  useEffect(() => { setState('idle'); setHeard(''); setMsg(''); onAnswer(null) }, [ex.id])
+  const rec = useRef(null)
+  const stopRec = () => { if (rec.current) { rec.current.stop(); rec.current = null } }
+  useEffect(() => {
+    setState('idle'); setLive(''); setHeard(''); setMsg(''); onAnswer(null)
+    return () => { if (rec.current) { rec.current.stop(); rec.current = null } } // never leave the mic open
+  }, [ex.id])
 
-  async function rec() {
+  // Press once to start talking, press again to stop.
+  function toggle() {
     if (locked) return
-    setState('listening'); setMsg('')
-    try {
-      const t = await listen()
-      setHeard(t); setState('heard'); onAnswer(t)
-    } catch (e) {
-      setState('error')
-      setMsg(e.message === 'not-allowed' ? 'Microphone is blocked. Allow it in your browser, or skip.' : e.message === 'unsupported' ? 'Speech recognition is not supported in this browser (try Chrome or Edge).' : 'I did not catch that. Try again.')
-    }
+    if (state === 'listening') return stopRec()
+    stopAudio() // so the microphone does not record our own audio
+    setMsg(''); setLive(''); setHeard(''); onAnswer(null)
+    rec.current = startListening({
+      onText: (final, interim) => setLive(final + interim),
+      onEnd: (text) => {
+        rec.current = null
+        if (text) { setHeard(text); setState('heard'); onAnswer(text) }
+        else { setState('error'); setMsg('I did not hear anything. Press the mic and try again.') }
+      },
+      onError: (code) => {
+        rec.current = null
+        setState('error')
+        setMsg(code === 'not-allowed' || code === 'service-not-allowed' ? 'Microphone is blocked. Allow it in your browser, or skip.'
+          : code === 'unsupported' ? 'Speech recognition is not supported in this browser (try Chrome or Edge).'
+          : code === 'audio-capture' ? 'No microphone found.' : 'Something went wrong with the microphone. Try again.')
+      },
+    })
+    if (rec.current) setState('listening')
   }
+  const listening = state === 'listening'
   return (
     <div className="center">
       <h2 className="prompt">{ex.prompt}</h2>
@@ -177,11 +195,17 @@ export function Speak({ ex, onAnswer, locked }) {
       {ex.jp !== ex.kana && <div className="kana jp">{ex.kana}</div>}
       <div className="romaji">{ex.romaji}</div>
       <p>{ex.en}</p>
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center', margin: '10px 0' }}>
+      <div style={{ display: 'flex', gap: 14, alignItems: 'center', margin: '10px 0' }}>
         <Speaker text={ex.kana} />
-        <button type="button" className={`mic ${state === 'listening' ? 'on' : ''}`} onClick={rec} aria-label="Record" disabled={!recognitionSupported()}>🎤</button>
+        <button type="button" className={`mic ${listening ? 'on' : ''}`} onClick={toggle} disabled={locked || !recognitionSupported()}
+          aria-pressed={listening} aria-label={listening ? 'Stop recording' : 'Start recording'}>{listening ? '⏹' : '🎤'}</button>
       </div>
-      <p aria-live="polite">{state === 'listening' ? 'Listening…' : state === 'heard' ? <>I heard: <b className="jp">{heard}</b></> : msg || (recognitionSupported() ? 'Tap the mic and say it.' : 'Speaking is not available in this browser.')}</p>
+      <p className="mic-label">{listening ? 'Listening… press ⏹ when you are done' : state === 'heard' ? 'Press 🎤 to try again' : recognitionSupported() ? 'Press 🎤 and speak. Press ⏹ to stop.' : ''}</p>
+      <p aria-live="polite" className="heard">
+        {listening ? (live ? <b className="jp">{live}</b> : 'Say it now…')
+          : state === 'heard' ? <>I heard: <b className="jp">{heard}</b></>
+          : msg || (recognitionSupported() ? '' : 'Speaking is not available in this browser.')}
+      </p>
     </div>
   )
 }

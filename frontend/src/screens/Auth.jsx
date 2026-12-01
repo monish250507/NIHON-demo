@@ -9,7 +9,7 @@ const MSG = {
   request_failed: 'Something went wrong. Is the server running?',
 }
 
-export default function Auth({ onAuthed }) {
+export default function Auth({ onAuthed, offline, install, onInstall }) {
   const [mode, setMode] = useState('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -44,6 +44,7 @@ export default function Auth({ onAuthed }) {
       <div style={{ marginTop: 24 }}><Mascot mood="wave" size={130} /></div>
       <h1><span className="jp" style={{ color: 'var(--red)' }}>日本</span> NIHON</h1>
       <p>Learn Japanese, one small win at a time.</p>
+      {offline && <div className="banner off">📴 You are offline. Log in once while online, and NIHON will work offline after that.</div>}
 
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'on' : ''} onClick={() => setMode('login')}>Log in</button>
@@ -63,6 +64,7 @@ export default function Auth({ onAuthed }) {
       <div style={{ width: '100%', marginTop: 12, display: 'grid', gap: 10 }}>
         <button className="btn ghost" onClick={guest} disabled={busy}>Continue as guest</button>
         <button className="btn ghost" disabled title="Needs a Google client ID (coming later)">Continue with Google (soon)</button>
+        {install && <button className="btn ghost" onClick={onInstall}>📲 Install NIHON on this device</button>}
       </div>
     </div>
   )

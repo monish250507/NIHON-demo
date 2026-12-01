@@ -457,3 +457,16 @@ Still open:
 | Unofficial level stats misleading | Label as estimates; link to official JLPT site |
 
 Sources: [jlpt.jp level summary](https://jlpt.jp/e/about/levelsummary.html), [jlpt.jp test sections](https://jlpt.jp/e/guideline/testsections.html), [Tanos](https://www.tanos.co.uk/jlpt/aboutjlpt), [Coto Academy](https://cotoacademy.com/study-hours-needed-pass-jlpt-comparison-levels/).
+
+
+---
+
+## 16. Update: installable, offline-first app (built)
+
+- **PWA:** web manifest, icons, service worker (precaches the app shell), install button, "update ready" banner.
+- **Storage:** IndexedDB holds the lesson pack (with answer keys), audio clips, a session snapshot and a queue of finished attempts.
+- **Offline play:** the lesson runs on the device with the same scoring rules as the server (`frontend/src/lib/engine.js` mirrors `backend/app/services/attempts.py`).
+- **Sync:** `POST /api/sync/attempts` replays the logged answers through the server's scoring, so the server stays the authority on XP and streaks. Attempts have a client id (retries never pay twice), timestamps are clamped, and unknown, skipped-when-not-allowed or unfinished attempts are rejected.
+- **Pack:** `GET /api/pack/{level}` returns the lesson, answer keys, vocabulary and the list of audio clips, with an ETag.
+- **One origin:** FastAPI serves the built app, so a phone needs one address. `/phone` (local network only) shows the QR code.
+- **Trade-off accepted:** answers live on the phone so grading works offline. The server re-checks everything.

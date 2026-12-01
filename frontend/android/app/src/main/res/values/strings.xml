@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NIHON</string>
+    <string name="title_activity_main">NIHON</string>
+    <string name="package_name">app.nihon.learn</string>
+    <string name="custom_url_scheme">app.nihon.learn</string>
+</resources>

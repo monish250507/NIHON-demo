@@ -359,3 +359,34 @@ def public_lesson(level: str) -> Dict[str, Any]:
 
 def answer_key(level: str) -> Dict[str, Dict[str, Any]]:
     return build(level)[1]
+
+
+def _audio_list(level: str, pub: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Every clip a lesson can play, so the phone can download them once and play offline."""
+    clips = set()
+    for v in SPECS[level]["vocab"]:
+        clips.add((v["kana"], False))
+    for e in pub:
+        for k in ("kana", "say"):
+            if e.get(k):
+                clips.add((e[k], False))
+        if e["type"] == "type_hear":
+            clips.add((e["say"], True))  # the slow button
+        if e["type"] == "match":
+            for w in e["left"]:
+                clips.add((w, False))
+    return [{"text": t, "slow": s} for t, s in sorted(clips)]
+
+
+@lru_cache(maxsize=None)
+def offline_pack(level: str) -> Dict[str, Any]:
+    """The whole lesson including answer keys, for offline play. Scores are re-checked by the server on sync."""
+    import hashlib
+    import json
+
+    spec = SPECS[level]
+    pub, key = build(level)
+    body = dict(level=level, lesson=1, title=spec["title"], theme=spec["theme"], beta=not spec["reviewed"],
+                show_romaji=spec["show_romaji"], exercises=pub, keys=key, vocab=spec["vocab"], audio=_audio_list(level, pub))
+    body["version"] = hashlib.sha1(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
+    return body

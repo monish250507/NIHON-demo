@@ -12,10 +12,25 @@ engine = create_engine(
 )
 
 
+def _add_missing_columns() -> None:
+    """Tiny SQLite migration: new nullable columns on existing tables (create_all never alters tables)."""
+    if not settings.database_url.startswith("sqlite"):
+        return
+    with engine.begin() as conn:
+        for table in SQLModel.metadata.sorted_tables:
+            have = {r[1] for r in conn.exec_driver_sql(f"PRAGMA table_info({table.name})")}
+            if not have:
+                continue
+            for col in table.columns:
+                if col.name not in have and col.nullable:
+                    conn.exec_driver_sql(f"ALTER TABLE {table.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}")
+
+
 def init_db() -> None:
     from . import models  # noqa: F401  (register tables)
 
     SQLModel.metadata.create_all(engine)
+    _add_missing_columns()
 
 
 def get_session() -> Iterator[Session]:

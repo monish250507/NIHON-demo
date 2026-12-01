@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
 import Mascot from './Mascot.jsx'
 import { say } from '../lib/media.js'
+import { localAnswer } from '../lib/localChat.js'
+import { loadPack } from '../lib/store.js'
 
 const SUGGEST = ['How do I say thank you?', 'Is it konichiwa or konnichiwa?', "Why is は read 'wa'?", 'How do I pronounce ありがとう?']
 const ERR = {
@@ -9,7 +11,7 @@ const ERR = {
   daily_limit: 'That is all the questions for today. Come back tomorrow!',
 }
 
-export default function ChatSheet({ onClose }) {
+export default function ChatSheet({ onClose, level, online = true }) {
   const [msgs, setMsgs] = useState([])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -29,11 +31,21 @@ export default function ChatSheet({ onClose }) {
     if (!m || busy) return
     setText(''); setBusy(true)
     setMsgs((x) => [...x, { role: 'user', reply: { reply: m } }])
+    const offlineReply = async () => {
+      const pack = level ? await loadPack(level) : null
+      return localAnswer(m, pack && pack.vocab)
+    }
     try {
+      if (!online || !navigator.onLine) throw Object.assign(new Error('offline'), { offline: true })
       const r = await api('/api/chat', { method: 'POST', body: { message: m } })
       setMsgs((x) => [...x, { role: 'assistant', reply: r.reply }])
     } catch (e) {
-      setMsgs((x) => [...x, { role: 'assistant', reply: { reply: ERR[e.message] || 'Taro could not answer just now. Please try again.' } }])
+      if (e.offline || !e.status) { // no connection: answer from the words stored on the phone
+        const reply = await offlineReply()
+        setMsgs((x) => [...x, { role: 'assistant', reply }])
+      } else {
+        setMsgs((x) => [...x, { role: 'assistant', reply: { reply: ERR[e.message] || 'Taro could not answer just now. Please try again.' } }])
+      }
     } finally { setBusy(false) }
   }
 
@@ -42,7 +54,7 @@ export default function ChatSheet({ onClose }) {
       <div className="chat">
         <div className="chat-head">
           <Mascot mood="happy" size={44} />
-          <div><b>Sensei Taro</b><small>Ask about Japanese words, spelling and pronunciation</small></div>
+          <div><b>Sensei Taro</b><small>{online ? 'Ask about Japanese words, spelling and pronunciation' : '📴 Offline: I can look up your lesson words'}</small></div>
           <button className="back" onClick={onClose} aria-label="Close chat">✕</button>
         </div>
 

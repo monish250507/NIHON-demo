@@ -212,3 +212,28 @@ p { margin: 6px 0; color: var(--muted); font-weight: 600; }
 .rom { display: block; color: var(--red); font-weight: 800; font-size: 12px; margin-top: 2px; letter-spacing: 0.2px; }
 .tile { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.15; }
 .tile.ghost .rom { color: transparent; }
+
+/* press-to-talk mic */
+.mic-label { font-size: 13px; margin: 0; }
+.heard { min-height: 26px; font-size: 18px; }
+.mic.on { background: var(--bad); box-shadow: 0 5px 0 #a32424; }
+
+/* ---- app shell: banners, offline, mobile ---- */
+.banner { width: 100%; border-radius: 14px; padding: 10px 14px; font-weight: 800; font-size: 14px; text-align: left; margin: 6px 0; }
+.banner.off { background: #eef3fb; color: #2b5fa8; border: 2px solid #cfdcf2; }
+.banner.wait { background: #fff8e6; color: #7a5a00; border: 2px solid #f6e2a8; }
+.chip.off { background: #eef3fb; color: #2b5fa8; }
+.syncnote { font-size: 13px; font-weight: 800; color: var(--muted); }
+.syncnote.ok { color: var(--ok); }
+.update-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 50; background: var(--ink); color: #fff; font-weight: 800; padding: 10px 14px; padding-top: calc(10px + env(safe-area-inset-top)); display: flex; justify-content: center; gap: 12px; align-items: center; }
+.update-bar button { border: 0; border-radius: 10px; background: var(--red); color: #fff; font-weight: 900; padding: 6px 14px; font-family: inherit; cursor: pointer; }
+
+/* phones: use the whole screen, keep clear of notches and the home bar, no accidental zoom or pull-to-refresh */
+html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.app { min-height: 100dvh; padding-top: calc(16px + env(safe-area-inset-top)); padding-bottom: calc(24px + env(safe-area-inset-bottom)); padding-left: max(20px, env(safe-area-inset-left)); padding-right: max(20px, env(safe-area-inset-right)); }
+.sheet-in { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
+.fab { bottom: calc(18px + env(safe-area-inset-bottom)); }
+.chat { height: min(88dvh, 100dvh - env(safe-area-inset-top)); }
+.chat-in { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+button, .opt, .tile { user-select: none; -webkit-user-select: none; }
+@media (max-width: 380px) { .big-jp { font-size: 46px; } h1 { font-size: 26px; } .opts.two { grid-template-columns: 1fr 1fr; } }

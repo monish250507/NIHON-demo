@@ -36,6 +36,7 @@ export default function Complete({ result, level, onDone }) {
           <div className="stat time"><small>TIME</small><b>⏱ {mm}:{ss}</b></div>
         </div>
         {result.perfect && <p><b style={{ color: 'var(--ok)' }}>Perfect lesson! +{result.perfect_bonus} bonus XP</b></p>}
+        <p className={`syncnote ${result.synced ? 'ok' : ''}`}>{result.synced ? '✓ Saved to your account' : '📴 Saved on this phone. It will sync when you are back online.'}</p>
         <div className="grow" />
         <button className="btn" onClick={() => setStage('streak')}>Continue</button>
       </div>

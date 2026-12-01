@@ -17,6 +17,10 @@ Written after the full build and a review pass. 55 backend tests pass. The flows
 | 7 | `validate()` crashed when the model returned a non-object | Caught by a red-team test ("not json at all") | Non-dict output is treated as invalid and falls back |
 | 8 | The app showed a spinner forever if the server was down at load | Bad first impression, no way out | Errors on load show the login screen |
 | 9 | The model's romaji could be wrong (for example "konichiwa") | Teaching a wrong spelling in a spelling app | Known vocabulary overrides the model's romaji. Unknown words are checked with pykakasi and the romaji is dropped if it disagrees |
+| 10 | The chatbot refused "frame a basic jaapense sentence that means Welcome to my Soul society!!!" | The typo in "japanese" and the anime reference made the topic check say off-topic. The prompts also never said that writing or translating a sentence is language learning | The pre-filter now catches typos and phrases like "sentence in japanese", the classifier prompt explicitly allows sentence-building requests on any subject, and the chat prompt (`guardrails.md`) asks for the sentence, reading, romaji and a word-by-word breakdown |
+| 11 | Answer options showed only Japanese | Learners could not read or pronounce the choices | Every Japanese option and word-bank tile now shows its romaji (hand-written, never from the LLM). Matching pairs were left unchanged, as asked |
+| 12 | The microphone stopped by itself after a short pause | Browser speech recognition ends on silence, so learners were cut off mid-word | Press-to-talk: press 🎤 to start, press ⏹ to stop. The recogniser is restarted silently on cut-offs, shows live text while you talk, and has a 45 s safety stop. Tested with a simulated recogniser (3 silent cut-offs, still listening, transcript returned on stop). Not tested with a real microphone |
+| 13 | The installed app showed a blank page | The strict security header meant for the API (`default-src 'none'`) was also sent with the app's own pages, so the browser blocked the app's scripts, styles and service worker | The API keeps the strict header. The app pages get their own policy (own scripts and workers only, Google Fonts allowed). A test now checks both |
 
 ### Build and tooling problems
 
@@ -65,3 +69,21 @@ Caveats: edge-tts is an unofficial client for Microsoft's Edge voice service, so
 ## 3. Parts of the plan not built yet
 
 Redis, Postgres, CDN and PWA/service-worker caching; the daily-goal ring on the dashboard; the admin role and content-review screen; an `llm_usage` table (calls are logged, not stored); Playwright end-to-end tests; an accessibility audit (labels, focus and reduced motion are in, a full audit is not); more lessons beyond Lesson 1.
+
+
+## 4. Offline and phone version: what was checked, and what was not
+
+Checked here: a full lesson played with the network blocked (saved on the device, offline banners, streak screen), then reconnected and synced. The server's XP (170) matched the phone's provisional XP. The phone's speech-matching score equals the server's on 12 sample pairs. 83 backend tests pass, including offline sync tampering, duplicates, old and future timestamps.
+
+**Not verified:** the service worker. The browser pane used for testing refuses to register service workers ("unknown error when fetching the script"), and Chrome was not connected. The build produces the worker (16 files precached) and the server sends the right headers, but "reopen the app with no internet" and "Install app" still need a check on your phone. Please test that first.
+
+New open issues:
+
+1. **Phones need https for install, offline and the microphone.** On a home Wi-Fi address (http) Chrome needs the `unsafely-treat-insecure-origin-as-secure` flag (steps are on the `/phone` page). iPhone needs a real https address.
+2. **The lesson answers are stored on the phone** so grading works offline. A determined user can read them. The server re-scores everything on sync, so XP cannot be inflated, but they could learn the answers.
+3. **A guest account cannot log back in** (no password). If a guest logs out, that account and its progress are unreachable. Upgrade a guest to an email account first (`/api/auth/upgrade`; no screen for it yet).
+4. **The phone's storage can be cleared by the browser** if the device runs low on space (persistent storage is requested but not guaranteed). Unsynced lessons would be lost.
+5. **The offline chatbot is only a word lookup** from the lesson vocabulary, not the AI.
+6. **The first install needs internet** (login, then lesson and audio download). The audio download can be partial if the connection drops. It resumes next time.
+7. **The phone clock decides which day an offline lesson counts for.** The server clamps timestamps (never in the future, at most 14 days old), but a wrong clock can still shift a streak day.
+8. **Fonts need one online visit** to be cached. Until then the system fonts are used.

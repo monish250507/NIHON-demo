@@ -85,6 +85,7 @@ class LessonAttempt(SQLModel, table=True):
     state_json: str = "{}"  # {"resolved":[ids], "wrong":[ids], "redeemed":[ids]}
     seconds: int = 0
     xp_awarded: int = 0
+    client_id: Optional[str] = Field(default=None, index=True)  # set for attempts played offline (dedupes retries)
     started_at: datetime = Field(default_factory=now)
     finished_at: Optional[datetime] = None
 

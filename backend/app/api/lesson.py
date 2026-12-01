@@ -1,18 +1,19 @@
 from __future__ import annotations
 
-import json
-from typing import Any
+from datetime import datetime, timedelta, timezone
+from typing import Any, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session, select
 
-from ..content.lesson1 import LEVELS, SPECS, answer_key, public_lesson
+from ..content.lesson1 import LEVELS, SPECS, answer_key, offline_pack, public_lesson
 from ..core.config import settings
 from ..core.security import now
 from ..db import get_session
 from ..deps import Ctx, get_ctx, rate_limit, require_onboarded
 from ..models import LessonAttempt, UserLevelProgress
+from ..services import attempts as A
 from ..services import lesson as L
 from ..services import streak as S
 
@@ -54,68 +55,25 @@ def start(level: str, ctx: Ctx = Depends(require_onboarded), db: Session = Depen
     return {"attempt_id": a.id, "hearts": a.hearts, **public_lesson(level)}
 
 
+@router.get("/pack/{level}")
+def pack(level: str, response: Response, ctx: Ctx = Depends(require_onboarded)):
+    """Everything the phone needs to play this level's lesson offline (includes the answer keys)."""
+    level = _level_ok(level, ctx)
+    p = offline_pack(level)
+    response.headers["Cache-Control"] = "private, max-age=3600"
+    response.headers["ETag"] = '"%s"' % p["version"]
+    return p
+
+
 @router.post("/attempt/{attempt_id}/answer", dependencies=[Depends(rate_limit("answer", 240, 60))])
 def answer(attempt_id: str, body: AnswerIn, ctx: Ctx = Depends(require_onboarded), db: Session = Depends(get_session)):
     a = _attempt(db, attempt_id, ctx)
-    if a.status != "active":
-        raise HTTPException(409, "attempt_finished")
-    keys = answer_key(a.level)
-    if body.exercise_id not in keys:
-        raise HTTPException(404, "unknown_exercise")
-    st = L.load_state(a.state_json)
-    eid = body.exercise_id
-    if eid in st["resolved"]:
-        raise HTTPException(409, "already_answered")
-
-    etype = keys[eid]["type"]
-    out = dict(correct=True, correct_answer="", explanation="", xp_gained=0, requeue=False, skipped=False, failed=False)
-
-    if etype == "intro":
-        st["resolved"].append(eid)
-    elif body.skipped:  # "cannot listen or speak now": no penalty, no XP
-        if etype not in L.SKIPPABLE:  # otherwise anyone could skip a whole lesson to farm the streak
-            raise HTTPException(400, "not_skippable")
-        st["resolved"].append(eid)
-        out["skipped"] = True
-    else:
-        ok, shown, extra = L.check(a.level, eid, body.answer)
-        out.update(correct=ok, correct_answer=shown, explanation=keys[eid].get("why", ""))
-        if "similarity" in extra:
-            out["similarity"] = extra["similarity"]
-        first_try = eid not in st["wrong"]
-        if first_try:
-            a.gradable += 1
-        if ok:
-            if first_try:
-                a.correct_first += 1
-                clean = etype != "match" or extra.get("mistakes", 0) == 0
-                gain = L.XP_CORRECT if clean else L.XP_CORRECT // 2
-                a.combo = a.combo + 1 if clean else 0
-                if clean and a.combo % 3 == 0:
-                    gain += L.XP_COMBO
-            else:
-                gain = L.XP_REDEEM
-                st["redeemed"].append(eid)
-                a.combo = 0
-            a.xp += gain
-            out["xp_gained"] = gain
-            st["resolved"].append(eid)
-        else:
-            a.hearts -= 1
-            a.combo = 0
-            if first_try:
-                a.wrong_count += 1
-                st["wrong"].append(eid)
-            out["requeue"] = a.hearts > 0
-            if a.hearts <= 0:
-                a.status, a.finished_at, out["failed"] = "failed", now(), True
-                S.record_activity(db, ctx.user, a.xp, count_streak=False)  # XP is kept, the streak is not extended
-                a.xp_awarded = a.xp
-
-    a.state_json = json.dumps(st)
-    db.add(a)
+    try:
+        out = A.apply_answer(db, ctx.user, a, body.exercise_id, body.answer, body.skipped)
+    except A.AnswerError as e:
+        raise HTTPException(e.status, e.code)
     db.commit()
-    return {**out, "hearts": a.hearts, "combo": a.combo, "xp": a.xp}
+    return out
 
 
 class PairIn(BaseModel):
@@ -135,45 +93,93 @@ def pair(attempt_id: str, body: PairIn, ctx: Ctx = Depends(require_onboarded), d
     return {"match": k["pairs"].get(body.left) == body.right}
 
 
-def _accuracy(a: LessonAttempt) -> int:
-    return round(100 * a.correct_first / a.gradable) if a.gradable else 100
-
-
 @router.post("/attempt/{attempt_id}/complete")
 def complete(attempt_id: str, ctx: Ctx = Depends(require_onboarded), db: Session = Depends(get_session)):
     a = _attempt(db, attempt_id, ctx)
     if a.status == "failed":
         raise HTTPException(409, "attempt_failed")
-    perfect = a.wrong_count == 0 and a.gradable > 0
-    bonus = L.XP_PERFECT if perfect else 0
+    extra = None
     if a.status == "active":
-        st = L.load_state(a.state_json)
-        if set(st["resolved"]) != set(answer_key(a.level)):
-            raise HTTPException(409, "lesson_not_finished")
-        a.xp += bonus
-        a.status, a.finished_at = "completed", now()
-        a.seconds = int((a.finished_at - a.started_at).total_seconds())
-        a.xp_awarded = a.xp
-        acc = _accuracy(a)
-        prog = db.exec(select(UserLevelProgress).where(UserLevelProgress.user_id == ctx.user.id, UserLevelProgress.level == a.level)).first()
-        if prog:
-            prog.best_accuracy = max(prog.best_accuracy, acc)
-            prog.completed_at = now()
-        else:
-            prog = UserLevelProgress(user_id=ctx.user.id, level=a.level, best_accuracy=acc)
-        db.add(prog)
-        streak = S.record_activity(db, ctx.user, a.xp)
+        try:
+            extra = A.finalize(db, ctx.user, a)
+        except A.AnswerError as e:
+            raise HTTPException(e.status, e.code)
+        db.commit()
+    s = A.summary(db, ctx.user, a)
+    if extra:
+        s["streak"] = extra["streak"]
+    db.commit()
+    return s
+
+
+# ---------------------------------------------------------------- offline sync
+class SyncAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    exercise_id: str = Field(max_length=40)
+    answer: Any = None
+    skipped: bool = False
+
+
+class SyncAttempt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    client_id: str = Field(min_length=8, max_length=64)
+    level: str = Field(max_length=2)
+    started_at: datetime
+    finished_at: datetime
+    answers: List[SyncAnswer] = Field(max_length=300)
+
+
+class SyncIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    attempts: List[SyncAttempt] = Field(max_length=20)
+
+
+def _utc_naive(d: datetime) -> datetime:
+    return d.astimezone(timezone.utc).replace(tzinfo=None) if d.tzinfo else d
+
+
+@router.post("/sync/attempts", dependencies=[Depends(rate_limit("sync", 20, 60))])
+def sync_attempts(body: SyncIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_session)):
+    """Offline attempts are replayed through the same scoring code, so the server stays the authority on XP and streaks.
+
+    The phone only sends what the learner answered; any XP it showed was provisional.
+    """
+    results = []
+    n = now()
+    for item in sorted(body.attempts, key=lambda x: x.finished_at):
+        if item.level not in LEVELS:
+            results.append({"client_id": item.client_id, "status": "rejected", "error": "unknown_level"})
+            continue
+        existing = db.exec(select(LessonAttempt).where(LessonAttempt.user_id == ctx.user.id, LessonAttempt.client_id == item.client_id)).first()
+        if existing:  # already synced earlier (a retry after a flaky connection): never pay twice
+            results.append({"client_id": item.client_id, **A.summary(db, ctx.user, existing)})
+            continue
+        started = min(max(_utc_naive(item.started_at), n - timedelta(days=14)), n)
+        finished = min(max(_utc_naive(item.finished_at), started), n)
+        a = LessonAttempt(user_id=ctx.user.id, level=item.level, hearts=L.MAX_HEARTS, client_id=item.client_id, started_at=started,
+                          seconds=int((finished - started).total_seconds()))
         db.add(a)
-        db.commit()
-    else:  # already completed: idempotent, no double XP
-        stats = S.get_stats(db, ctx.user.id)
-        db.commit()
-        streak = {"extended": False, "current": S.effective_streak(stats, S.local_today(ctx.user.timezone)),
-                  "longest": stats.streak_longest, "total_xp": stats.total_xp}
-    return {
-        "xp": a.xp_awarded, "perfect_bonus": bonus, "accuracy": _accuracy(a), "seconds": a.seconds,
-        "hearts": a.hearts, "perfect": perfect, "streak": streak, "week": S.week_view(db, ctx.user),
-    }
+        db.flush()
+        try:
+            for ans in item.answers:
+                try:
+                    A.apply_answer(db, ctx.user, a, ans.exercise_id, ans.answer, ans.skipped)
+                except A.AnswerError as e:
+                    if e.code in ("already_answered", "attempt_finished"):
+                        continue  # duplicates and anything after the hearts ran out are ignored
+                    raise
+            extra = None
+            if a.status == "active":
+                extra = A.finalize(db, ctx.user, a, finished_at=finished.replace(tzinfo=timezone.utc))
+            res = A.summary(db, ctx.user, a)
+            if extra:
+                res["streak"] = extra["streak"]
+            results.append({"client_id": item.client_id, **res})
+        except A.AnswerError as e:
+            db.delete(a)
+            results.append({"client_id": item.client_id, "status": "rejected", "error": e.code})
+    db.commit()
+    return {"results": results}
 
 
 @router.get("/progress")
@@ -186,6 +192,8 @@ def progress(ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_session)):
         "total_xp": s.total_xp,
         "streak": S.effective_streak(s, today),
         "longest": s.streak_longest,
+        "last_active_date": s.last_active_date,
+        "today": today.isoformat(),
         "week": S.week_view(db, ctx.user),
         "levels": {r.level: {"completed": True, "accuracy": r.best_accuracy} for r in rows},
     }
