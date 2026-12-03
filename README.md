@@ -7,6 +7,51 @@ More detail: [plan.md](plan.md) (design), [guardrails.md](guardrails.md) (what t
 
 ---
 
+## Quick start: just the website (no phone app)
+
+Want only the website and the server on your laptop? This is all you need. You can ignore everything about the phone app.
+
+**What you need installed:** Python 3.9 or newer, and Node.js 20 or newer. (No Android Studio, no phone.)
+
+**First time only** (PowerShell, from the project folder):
+
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements.txt
+copy .env.example .env
+cd ..\frontend
+npm install
+```
+
+Then open `backend\.env` in a text editor and set two things:
+- `JWT_SECRET=` a long random string. Make one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+- `OPENROUTER_API_KEY=` your OpenRouter key. **Optional**: leave it empty and everything still works, but the plan uses built-in templates and the chatbot only knows the lesson words.
+
+**Every time you want to use it:**
+
+```powershell
+cd frontend
+npm run build
+cd ..\backend
+.\.venv\Scripts\python -m uvicorn app.main:app --port 8000
+```
+
+1. Wait until the window says `Application startup complete`.
+2. Open **http://localhost:8000** in your browser.
+3. Tap **Sign up** (or **Continue as guest**), answer Taro's six questions, play **Lesson 1**, then tap **Ask Taro** to chat.
+4. To stop the server, click its window and press **Ctrl+C**.
+
+Good to know:
+- This starts the server so **only this laptop** can open it (a phone cannot), which is what you want here.
+- If you change the website code, run `npm run build` again and refresh. For live updates while you edit, run `npm run dev` in `frontend` instead and open **http://localhost:5173** (keep the server running too).
+- If it says the port is already in use, an earlier server is still running: close it, or use `--port 8001` and open `http://localhost:8001`.
+- Check everything works with `cd backend` then `.\.venv\Scripts\python -m pytest -q` (98 tests).
+
+**Parts of the project you can ignore for this:** the `apk\` folder, `frontend\android\`, `tools\build_apk.ps1`, `tools\run_phone.ps1`, and the `/phone` page. They only exist for the phone app.
+
+---
+
 ## 1. Where is the phone app file?
 
 | What | Where |
