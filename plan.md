@@ -470,3 +470,16 @@ Sources: [jlpt.jp level summary](https://jlpt.jp/e/about/levelsummary.html), [jl
 - **Pack:** `GET /api/pack/{level}` returns the lesson, answer keys, vocabulary and the list of audio clips, with an ETag.
 - **One origin:** FastAPI serves the built app, so a phone needs one address. `/phone` (local network only) shows the QR code.
 - **Trade-off accepted:** answers live on the phone so grading works offline. The server re-checks everything.
+
+
+---
+
+## 17. Update: Android app (built)
+
+- **Shape:** the server stays on the laptop (`http://localhost:8000` always works there). The Android app (Capacitor WebView) talks to it over the same Wi-Fi. The server address is a setting in the app, with a built-in default and a live "connected / can't reach it" check.
+- **App login:** `X-Client: native` makes the server return the refresh token in the response body, and the app sends it back in `X-Refresh-Token` (same rotation and reuse detection as the cookie). CORS allows only the app's own origins.
+- **Download:** `GET /download/nihon.apk` (this computer and its Wi-Fi only) serves `apk/nihon.apk`; `/phone` shows the QR code and the install steps. Missing files are real 404s.
+- **Timeouts:** every request gives up after 10 s (45 s for plan, chat, voice); start-up checks `/healthz` first, so an unreachable laptop shows "Can't reach your laptop" in seconds.
+- **Native microphone:** `@capacitor-community/speech-recognition`, press to start, press to stop.
+- **Robustness:** per-attempt locking, startup cleanup of stale attempts and unused guest accounts, guests can save their account, matching-pairs XP no longer trusts the phone.
+- **Build:** `tools/build_apk.ps1` (Android Studio's JDK 21 + SDK), `tools/run_phone.ps1` (serves everything and rebuilds the app when the Wi-Fi address changed).

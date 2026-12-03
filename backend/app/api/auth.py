@@ -20,8 +20,8 @@ from ..core.security import (
 )
 from ..db import get_session
 from ..deps import Ctx, get_ctx, rate_limit
-from ..models import (ActivityDay, AuthSession, ChatMessage, LearningPlan, LessonAttempt, OnboardingAnswer,
-                      RefreshToken, User, UserLevelProgress, UserStats)
+from ..models import AuthSession, RefreshToken, User
+from ..services.accounts import purge_user
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 COOKIE = "nihon_rt"
@@ -76,7 +76,12 @@ def user_public(u: User) -> dict:
     }
 
 
-def _issue(db: Session, user: User, auth: AuthSession, response: Response, family: Optional[str] = None) -> dict:
+def is_native(x_client: str) -> bool:
+    """The Android app is a WebView on another origin, so it cannot use our cookie; it sends this header instead."""
+    return x_client.strip().lower() == "native"
+
+
+def _issue(db: Session, user: User, auth: AuthSession, response: Response, family: Optional[str] = None, native: bool = False) -> dict:
     tok = new_refresh_token()
     db.add(
         RefreshToken(
@@ -88,20 +93,24 @@ def _issue(db: Session, user: User, auth: AuthSession, response: Response, famil
         )
     )
     db.commit()
-    response.set_cookie(
-        COOKIE,
-        tok,
-        max_age=settings.refresh_ttl_days * 86400,
-        httponly=True,
-        secure=settings.cookie_secure,
-        samesite="lax",
-        path="/api/auth",
-    )
-    return {
+    out = {
         "access_token": make_access_token(user.id, auth.id),
         "user": user_public(user),
         "onboarded": auth.onboarded_at is not None,
     }
+    if native:
+        out["refresh_token"] = tok  # the app keeps it in its private storage
+    else:
+        response.set_cookie(
+            COOKIE,
+            tok,
+            max_age=settings.refresh_ttl_days * 86400,
+            httponly=True,
+            secure=settings.cookie_secure,
+            samesite="lax",
+            path="/api/auth",
+        )
+    return out
 
 
 def _new_session(db: Session, user: User) -> AuthSession:
@@ -113,7 +122,7 @@ def _new_session(db: Session, user: User) -> AuthSession:
 
 
 @router.post("/register", dependencies=[Depends(rate_limit("register", 5, 60))])
-def register(body: RegisterIn, response: Response, db: Session = Depends(get_session)):
+def register(body: RegisterIn, response: Response, x_client: str = Header(default=""), db: Session = Depends(get_session)):
     email = body.email.lower()
     if db.exec(select(User).where(User.email == email)).first():
         raise HTTPException(409, "email_taken")
@@ -126,11 +135,11 @@ def register(body: RegisterIn, response: Response, db: Session = Depends(get_ses
     db.add(user)
     db.commit()
     db.refresh(user)
-    return _issue(db, user, _new_session(db, user), response)
+    return _issue(db, user, _new_session(db, user), response, native=is_native(x_client))
 
 
 @router.post("/login", dependencies=[Depends(rate_limit("login", 8, 60))])
-def login(body: LoginIn, response: Response, db: Session = Depends(get_session)):
+def login(body: LoginIn, response: Response, x_client: str = Header(default=""), db: Session = Depends(get_session)):
     user = db.exec(select(User).where(User.email == body.email.lower())).first()
     # same error for unknown email and bad password
     ok = verify_password(body.password, user.password_hash if user and user.password_hash else _DUMMY_HASH)
@@ -139,16 +148,16 @@ def login(body: LoginIn, response: Response, db: Session = Depends(get_session))
     if body.timezone:
         user.timezone = valid_tz(body.timezone)
         db.add(user)
-    return _issue(db, user, _new_session(db, user), response)
+    return _issue(db, user, _new_session(db, user), response, native=is_native(x_client))
 
 
 @router.post("/guest", dependencies=[Depends(rate_limit("guest", 10, 60))])
-def guest(body: GuestIn, response: Response, db: Session = Depends(get_session)):
+def guest(body: GuestIn, response: Response, x_client: str = Header(default=""), db: Session = Depends(get_session)):
     user = User(is_guest=True, display_name="Guest", timezone=valid_tz(body.timezone))
     db.add(user)
     db.commit()
     db.refresh(user)
-    return _issue(db, user, _new_session(db, user), response)
+    return _issue(db, user, _new_session(db, user), response, native=is_native(x_client))
 
 
 @router.post("/google")
@@ -175,13 +184,17 @@ def refresh(
     response: Response,
     nihon_rt: Optional[str] = Cookie(default=None),
     x_requested_with: str = Header(default=""),
+    x_client: str = Header(default=""),
+    x_refresh_token: str = Header(default=""),
     db: Session = Depends(get_session),
 ):
-    if x_requested_with != "nihon":  # simple CSRF guard for the cookie endpoint
+    if x_requested_with != "nihon":  # simple CSRF guard for the refresh endpoint
         raise HTTPException(403, "csrf")
-    if not nihon_rt:
+    native = is_native(x_client)
+    token = x_refresh_token if (native and x_refresh_token) else nihon_rt  # a header token only counts from the app
+    if not token:
         raise HTTPException(401, "no_refresh")
-    row = db.exec(select(RefreshToken).where(RefreshToken.token_hash == hash_token(nihon_rt))).first()
+    row = db.exec(select(RefreshToken).where(RefreshToken.token_hash == hash_token(token))).first()
     if not row:
         raise HTTPException(401, "invalid_refresh")
     if row.revoked_at is not None:
@@ -203,7 +216,7 @@ def refresh(
         raise HTTPException(401, "invalid_refresh")
     row.revoked_at = now()
     db.add(row)
-    return _issue(db, user, auth, response, family=row.family_id)
+    return _issue(db, user, auth, response, family=row.family_id, native=native)
 
 
 @router.post("/logout")
@@ -221,14 +234,7 @@ def logout(response: Response, ctx: Ctx = Depends(get_ctx), db: Session = Depend
 @router.delete("/account")
 def delete_account(response: Response, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_session)):
     """Privacy: remove the user and everything stored about them."""
-    uid = ctx.user.id
-    for model in (RefreshToken, OnboardingAnswer, LearningPlan, LessonAttempt, UserLevelProgress, ActivityDay, ChatMessage, AuthSession):
-        for row in db.exec(select(model).where(model.user_id == uid)).all():
-            db.delete(row)
-    stats = db.get(UserStats, uid)
-    if stats:
-        db.delete(stats)
-    db.delete(db.get(User, uid))
+    purge_user(db, ctx.user.id)
     db.commit()
     response.delete_cookie(COOKIE, path="/api/auth")
     return {"ok": True}

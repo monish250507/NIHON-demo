@@ -7,3 +7,7 @@ dist/
 .pytest_cache/
 tts_cache/
 phone-qr.png
+apk/
+frontend/android/local.properties
+frontend/android/app/build/
+nihon-apk-qr.png

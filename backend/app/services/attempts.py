@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import threading
+import weakref
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Dict, Optional
 
@@ -12,6 +15,32 @@ from ..core.security import now
 from ..models import LessonAttempt, User, UserLevelProgress
 from . import lesson as L
 from . import streak as S
+
+
+class _Slot:
+    __slots__ = ("lock", "__weakref__")
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+
+
+_slots: "weakref.WeakValueDictionary[str, _Slot]" = weakref.WeakValueDictionary()
+_guard = threading.Lock()
+
+
+@contextmanager
+def attempt_lock(key: str):
+    """One request at a time per attempt (or per sync), so two quick requests cannot both count the same answer.
+
+    Load the attempt *inside* the lock; a copy read before the lock may already be out of date.
+    """
+    with _guard:
+        slot = _slots.get(key)
+        if slot is None:
+            slot = _Slot()
+            _slots[key] = slot
+    with slot.lock:
+        yield
 
 
 class AnswerError(Exception):
@@ -56,10 +85,10 @@ def apply_answer(db: Session, user: User, a: LessonAttempt, eid: str, answer: An
         if ok:
             if first_try:
                 a.correct_first += 1
-                clean = etype != "match" or extra.get("mistakes", 0) == 0
-                gain = L.XP_CORRECT if clean else L.XP_CORRECT // 2
-                a.combo = a.combo + 1 if clean else 0
-                if clean and a.combo % 3 == 0:
+                # matching pairs: wrong taps are free in the UI and the phone's "mistakes" count cannot be checked, so it is ignored
+                gain = L.XP_CORRECT
+                a.combo += 1
+                if a.combo % 3 == 0:
                     gain += L.XP_COMBO
             else:
                 gain = L.XP_REDEEM

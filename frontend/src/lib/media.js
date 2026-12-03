@@ -1,5 +1,7 @@
 // Japanese audio (server TTS with browser fallback), speech recognition and tiny sound effects.
 import { apiBlob } from '../api.js'
+import { SpeechRecognition as NativeSR } from '@capacitor-community/speech-recognition'
+import { isNative } from './config.js'
 import { loadClip, saveClip } from './store.js'
 
 let jaVoice = null
@@ -65,7 +67,8 @@ function browserSay(text, rate) {
 }
 
 const SR = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null
-export const recognitionSupported = () => !!SR
+// In the Android app the WebView has no web speech API, so the native plugin is used instead.
+export const recognitionSupported = () => isNative() || !!SR
 
 // Press-to-talk: keeps the microphone open until stop() is called (the browser normally cuts off after a short pause,
 // so we restart it silently). Calls onText(finalText, interimText) while talking and onEnd(transcript) when it stops.
@@ -73,6 +76,7 @@ export const recognitionSupported = () => !!SR
 const MAX_LISTEN_MS = 45000 // safety: never leave the microphone open forever
 
 export function startListening({ onText, onEnd, onError }) {
+  if (isNative()) return startNativeListening({ onText, onEnd, onError })
   if (!SR) { onError('unsupported'); return null }
   const r = new SR()
   r.lang = 'ja-JP'
@@ -115,6 +119,62 @@ export function startListening({ onText, onEnd, onError }) {
   }
   try { r.start() } catch { onError('error'); return null }
   return { stop() { wantStop = true; try { r.stop() } catch { finish() } } }
+}
+
+// Android: press to start, press to stop. Android ends a recording after a short silence on its own, so a finished
+// segment is kept and listening is restarted until the learner presses stop (or the safety limit is reached).
+function startNativeListening({ onText, onEnd, onError }) {
+  let finalText = ''
+  let last = ''
+  let stopped = false
+  let failed = false
+  let finished = false
+  let restarts = 0
+  const handles = []
+
+  const finish = () => {
+    if (finished) return
+    finished = true
+    clearTimeout(timer)
+    handles.forEach((h) => { try { h.remove() } catch { /* already removed */ } })
+    if (!failed) onEnd((finalText + last).trim())
+  }
+  const fail = (code) => { if (failed) return; failed = true; stopped = true; finished = true; clearTimeout(timer); handles.forEach((h) => { try { h.remove() } catch { /* ok */ } }); onError(code) }
+  const begin = () => NativeSR.start({ language: 'ja-JP', maxResults: 1, partialResults: true, popup: false })
+  const timer = setTimeout(() => { stopped = true; NativeSR.stop().catch(() => {}).finally(finish) }, MAX_LISTEN_MS)
+
+  ;(async () => {
+    try {
+      const avail = await NativeSR.available()
+      if (!avail.available) return fail('unsupported')
+      let perm = await NativeSR.checkPermissions()
+      if (perm.speechRecognition !== 'granted') perm = await NativeSR.requestPermissions()
+      if (perm.speechRecognition !== 'granted') return fail('not-allowed')
+      handles.push(await NativeSR.addListener('partialResults', (d) => {
+        last = (d && d.matches && d.matches[0]) || ''
+        onText(finalText, last)
+      }))
+      handles.push(await NativeSR.addListener('listeningState', async (d) => {
+        if (d && d.status === 'stopped' && !finished) {
+          finalText += last ? last + ' ' : '' // Android closed this segment: keep it
+          last = ''
+          if (stopped) return finish()
+          if (restarts < 30) { restarts += 1; try { await begin() } catch { finish() } } else finish()
+        }
+      }))
+      if (stopped) return finish()
+      await begin()
+    } catch (e) {
+      fail(/permission|denied/i.test(String(e && e.message)) ? 'not-allowed' : 'error')
+    }
+  })()
+
+  return {
+    stop() {
+      stopped = true
+      NativeSR.stop().catch(() => {}).finally(() => setTimeout(finish, 300)) // let the last words arrive
+    },
+  }
 }
 
 let ctx = null

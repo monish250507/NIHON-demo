@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from importlib import import_module
 from typing import Iterator
 
 from sqlmodel import Session, SQLModel, create_engine
@@ -27,7 +28,7 @@ def _add_missing_columns() -> None:
 
 
 def init_db() -> None:
-    from . import models  # noqa: F401  (register tables)
+    import_module(f"{__package__}.models")  # importing the module registers the tables
 
     SQLModel.metadata.create_all(engine)
     _add_missing_columns()

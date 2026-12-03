@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import Mascot from '../components/Mascot.jsx'
 import ChatSheet from '../components/ChatSheet.jsx'
+import UpgradeSheet from '../components/UpgradeSheet.jsx'
+import { isNative } from '../lib/config.js'
 import { usage } from '../lib/store.js'
 
 const mb = (n) => (n / 1048576).toFixed(1)
 
-export default function Home({ user, level, plan, progress, online, pendingCount, install, onInstall, onLogout, onStart, packReady }) {
+export default function Home({ user, level, plan, progress, online, pendingCount, install, onInstall, onLogout, onStart, packReady, onRetry, onGuestUpgraded }) {
   const [chat, setChat] = useState(false)
+  const [upgrade, setUpgrade] = useState(false)
   const [store, setStore] = useState(null)
   useEffect(() => { usage().then(setStore) }, [packReady, pendingCount])
   const p = progress || { streak: 0, total_xp: 0, levels: {} }
@@ -20,7 +23,20 @@ export default function Home({ user, level, plan, progress, online, pendingCount
         <button className="btn link" style={{ width: 'auto' }} onClick={onLogout}>Log out</button>
       </div>
 
-      {!online && <div className="banner off">📴 Offline mode. Your lesson still works and your progress is saved on this phone.</div>}
+      {!online && (
+        <div className="banner off" role="alert">
+          {isNative()
+            ? "📴 Can't reach your laptop. Check that the phone is on the same Wi-Fi and the server is running. Your downloaded lesson still works and your progress is saved on this phone."
+            : '📴 Offline mode. Your lesson still works and your progress is saved on this phone.'}
+          {onRetry && <button type="button" className="btn ghost small" style={{ marginTop: 8 }} onClick={onRetry}>Try again</button>}
+        </div>
+      )}
+      {user.is_guest && (
+        <div className="banner wait">
+          👤 Guest account: if you log out you cannot log back in.
+          <button type="button" className="btn ghost small" style={{ marginTop: 8 }} onClick={() => setUpgrade(true)} disabled={!online}>Save your account</button>
+        </div>
+      )}
       {pendingCount > 0 && <div className="banner wait">⏳ {pendingCount} lesson{pendingCount > 1 ? 's' : ''} waiting to sync{online ? '…' : ' (will sync when online)'}</div>}
 
       <div className="topstats">
@@ -53,6 +69,7 @@ export default function Home({ user, level, plan, progress, online, pendingCount
       <div style={{ height: 56 }} />
       <button className="fab" onClick={() => setChat(true)}>💬 Ask Taro</button>
       {chat && <ChatSheet level={level} online={online} onClose={() => setChat(false)} />}
+      {upgrade && <UpgradeSheet onClose={() => setUpgrade(false)} onDone={(u) => { setUpgrade(false); onGuestUpgraded(u) }} />}
     </div>
   )
 }

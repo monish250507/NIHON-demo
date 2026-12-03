@@ -1,6 +1,4 @@
 """The Android app (a WebView on another origin) logs in with a header token instead of cookies."""
-from tests.conftest import H
-
 NATIVE = {"X-Client": "native", "X-Requested-With": "nihon"}
 
 

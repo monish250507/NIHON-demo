@@ -23,7 +23,7 @@ body {
   background: var(--paper);
   -webkit-font-smoothing: antialiased;
 }
-.jp { font-family: 'Noto Sans JP', 'Nunito', sans-serif; }
+.jp { font-family: 'Noto Sans JP', 'Noto Sans CJK JP', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Meiryo', 'Nunito', sans-serif; }
 button { font-family: inherit; }
 
 .app { max-width: 460px; margin: 0 auto; min-height: 100%; display: flex; flex-direction: column; padding: 16px 20px 24px; }
@@ -237,3 +237,11 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
 .chat-in { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 button, .opt, .tile { user-select: none; -webkit-user-select: none; }
 @media (max-width: 380px) { .big-jp { font-size: 46px; } h1 { font-size: 26px; } .opts.two { grid-template-columns: 1fr 1fr; } }
+
+/* ---- server address (Android app) ---- */
+.serverbox { width: 100%; border: 2px solid var(--line); border-radius: 14px; background: #fff; padding: 10px 12px; margin: 6px 0; font-size: 13px; font-weight: 700; text-align: left; }
+.serverbox .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.serverbox .row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.serverbox code { background: #f1ece4; padding: 1px 6px; border-radius: 6px; }
+.serverbox.ok { border-color: #b9e3c9; } .serverbox.ok b { color: var(--ok); }
+.serverbox.bad, .serverbox.invalid { border-color: #f3c0c0; } .serverbox.bad b, .serverbox.invalid b { color: var(--bad); }

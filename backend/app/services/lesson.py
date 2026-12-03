@@ -50,9 +50,7 @@ def check(level: str, exercise_id: str, answer: Any) -> Tuple[bool, str, Dict[st
         return best >= SPEAK_PASS and bool(said), k["answer"], extra
     if t == "match":
         pairs = answer.get("pairs") if isinstance(answer, dict) else None
-        ok = pairs == k["pairs"]  # the client must send the board it finished with
-        extra["mistakes"] = int(answer.get("mistakes", 0)) if isinstance(answer, dict) else 0
-        return ok, "", extra
+        return pairs == k["pairs"], "", extra  # the client must send the board it finished with
     return False, "", extra
 
 

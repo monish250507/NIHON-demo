@@ -62,7 +62,7 @@ def test_bad_llm_output_falls_back(client, monkeypatch):
 
 
 def test_refresh_rotation_and_reuse_detection(client):
-    r = client.post("/api/auth/register", json={"email": "b@example.com", "password": "supersecret123"})
+    client.post("/api/auth/register", json={"email": "b@example.com", "password": "supersecret123"})
     old = client.cookies.get("nihon_rt")
     assert old
     assert client.post("/api/auth/refresh").status_code == 403  # missing CSRF header

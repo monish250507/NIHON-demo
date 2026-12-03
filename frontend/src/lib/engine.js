@@ -58,7 +58,6 @@ export function check(key, answer) {
   if (t === 'match') {
     const pairs = answer && answer.pairs
     const ok = !!pairs && Object.keys(key.pairs).length === Object.keys(pairs).length && Object.entries(key.pairs).every(([k, v]) => pairs[k] === v)
-    extra.mistakes = Number((answer && answer.mistakes) || 0)
     return [ok, '', extra]
   }
   return [false, '', extra]
@@ -98,10 +97,10 @@ export function applyAnswer(pack, att, eid, answer, skipped = false) {
       let gain
       if (first) {
         att.correctFirst += 1
-        const clean = key.type !== 'match' || (extra.mistakes || 0) === 0
-        gain = clean ? XP.correct : Math.floor(XP.correct / 2)
-        att.combo = clean ? att.combo + 1 : 0
-        if (clean && att.combo % 3 === 0) gain += XP.combo
+        // matching pairs: wrong taps are free and the phone's "mistakes" count cannot be checked, so it is ignored
+        gain = XP.correct
+        att.combo += 1
+        if (att.combo % 3 === 0) gain += XP.combo
       } else {
         gain = XP.redeem
         att.redeemed.push(eid)

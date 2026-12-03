@@ -1,6 +1,6 @@
 # NIHON: problems found, fixes, and what is still open
 
-Written after the full build and a review pass. 55 backend tests pass. The flows below were also clicked through in the browser (guest and email signup, onboarding, re-login with a different level, N5 and N3 lessons, chat).
+Written after the full build, a review pass, and the Android app work. 98 backend tests pass. Section 5 is the latest round (why the phone app could not be downloaded, and what was fixed).
 
 ## 1. Problems found and fixed
 
@@ -20,7 +20,7 @@ Written after the full build and a review pass. 55 backend tests pass. The flows
 | 10 | The chatbot refused "frame a basic jaapense sentence that means Welcome to my Soul society!!!" | The typo in "japanese" and the anime reference made the topic check say off-topic. The prompts also never said that writing or translating a sentence is language learning | The pre-filter now catches typos and phrases like "sentence in japanese", the classifier prompt explicitly allows sentence-building requests on any subject, and the chat prompt (`guardrails.md`) asks for the sentence, reading, romaji and a word-by-word breakdown |
 | 11 | Answer options showed only Japanese | Learners could not read or pronounce the choices | Every Japanese option and word-bank tile now shows its romaji (hand-written, never from the LLM). Matching pairs were left unchanged, as asked |
 | 12 | The microphone stopped by itself after a short pause | Browser speech recognition ends on silence, so learners were cut off mid-word | Press-to-talk: press 🎤 to start, press ⏹ to stop. The recogniser is restarted silently on cut-offs, shows live text while you talk, and has a 45 s safety stop. Tested with a simulated recogniser (3 silent cut-offs, still listening, transcript returned on stop). Not tested with a real microphone |
-| 13 | The installed app showed a blank page | The strict security header meant for the API (`default-src 'none'`) was also sent with the app's own pages, so the browser blocked the app's scripts, styles and service worker | The API keeps the strict header. The app pages get their own policy (own scripts and workers only, Google Fonts allowed). A test now checks both |
+| 13 | The installed app showed a blank page | The strict security header meant for the API (`default-src 'none'`) was also sent with the app's own pages, so the browser blocked the app's scripts, styles and service worker | The API keeps the strict header. The app pages get their own policy (own scripts, styles, fonts and workers only). A test now checks both |
 
 ### Build and tooling problems
 
@@ -87,3 +87,42 @@ New open issues:
 6. **The first install needs internet** (login, then lesson and audio download). The audio download can be partial if the connection drops. It resumes next time.
 7. **The phone clock decides which day an offline lesson counts for.** The server clamps timestamps (never in the future, at most 14 days old), but a wrong clock can still shift a streak day.
 8. **Fonts need one online visit** to be cached. Until then the system fonts are used.
+
+
+## 5. Android app round: why "the app doesn't download", and what changed
+
+**What was wrong.** An Android project and a built `apk/nihon.apk` already existed, but the app could not have worked, and could not be downloaded:
+
+| # | Problem | Cause | Fix |
+|---|---|---|---|
+| 14 | Opening the download link gave a web page, not an app | There was no `/download/nihon.apk` route, so the catch-all route returned `index.html` for it (and for any missing file, such as a missing `.js` or `.png`) | Real route `GET /download/nihon.apk` (this computer and the Wi-Fi only; correct type and a download filename; 404 if the app is not built). Missing file-like paths now return 404 instead of the web page |
+| 15 | The app could not log in | The web code was never changed for the app: every call used a relative `/api/...` path (which inside the phone goes to the phone itself), and login depended on a cookie that a WebView on another origin cannot use | New server address setting (`lib/config.js`), all calls use it, and the app logs in with a refresh token kept in its private storage (`X-Client: native` and `X-Refresh-Token` headers, same rotation and reuse detection as the cookie) |
+| 16 | Tests for the app existed but the code did not | 5 tests failed | Implemented the code. All 96 tests pass |
+| 17 | The app's requests would have been blocked | CORS did not list the app's origins or headers, and `.env` overrides the defaults | The app origins (`http://localhost`, `https://localhost`, `capacitor://localhost`) and headers are always allowed, added on top of `CORS_ORIGINS` |
+| 18 | The microphone could not work in the app | Android's WebView has no web speech API | The app uses the native speech plugin (press to start, press to stop, restarts when Android ends a segment) |
+| 19 | When the laptop could not be reached the app just failed | "Wi-Fi is on" is not the same as "the laptop is reachable" | The app checks the laptop every 15 s and when it returns to the front. Login, Home and the lesson show "Can't reach your laptop..." with Try again and an editable address |
+| 20 | Guest accounts were a trap | A guest has no password, so logging out lost the account | Warning on Home and on log out, plus a "Save your account" screen (email and password) |
+| 21 | Matching-pairs XP trusted a number sent by the phone | The "mistakes" count could not be checked on the server | The count is ignored (a wrong tap is already free in the app) |
+| 22 | Two quick requests could count the same answer twice | No locking | One request at a time per attempt (and per sync), with the attempt loaded inside the lock. Tested with 8 parallel answers |
+| 23 | Old data piled up | Unfinished attempts and unused guest accounts were never removed | Startup cleanup removes unfinished attempts older than a day and guests unused for 30 days (members and finished lessons are never removed). It already removed 7 stale attempts on the first start |
+| 24 | The page needed Google Fonts | The font link needed internet and a third-party request | Nunito is bundled; Google Fonts removed |
+| 25 | My own test page and script had broken paths | Windows backslashes in my code turned into control characters (`
+| 26 | **The Android app sat on the loading screen for minutes** when the laptop could not be reached (found by running the app on the emulator) | Requests had no time limit. With an old login saved, start-up asked the unreachable address and waited for the phone's own long network timeout, so you never saw "Can't reach your laptop" | Every request now gives up after 10 s (45 s for writing a plan, chat and voice). Start-up first asks `/healthz` (4 s limit) and goes straight to the offline or "Can't reach your laptop" screen if there is no answer. `tools/native_flow_check.mjs` includes a server that never replies and checks the app gives up in about 10 s |
+| 27 | The app's built-in laptop address was already out of date | The laptop's Wi-Fi address changed (192.168.1.6 to 192.168.1.8) between building and testing, so a phone would have shown "can't reach it" until someone typed the new address | `build_apk.ps1` records the address it baked in (`apk/server.txt`). `/phone` shows a clear "Heads up" with the new address when they differ, and `run_phone.ps1` rebuilds the app automatically when the address changed. The app's "Change" box always works. Tip: give the laptop a fixed address in your router (a "DHCP reservation") so this stops happening |
+`, ``, `	`) | Forward slashes in the page text; scripts rewritten. A test checks the page text |
+
+**The earlier "1h51m" test run** was the laptop sleeping during the run. A normal full run takes about two minutes.
+
+**How the app was checked.** (1) `tools/native_flow_check.mjs` runs the app's own network code against the running server while pretending to be the Android app: address handling, header-token login, refresh rotation, reuse detection, a dead address and a server that never answers (20 checks). (2) The backend has 98 tests. (3) The real app was installed on the Android emulator and driven through its debug connection: it started on the login screen, showed "can't reach it" for an address the emulator could not see and "connected" after switching to the laptop's address (`10.0.2.2:8000`), then guest login, onboarding with an AI-written plan, the lesson pack and audio downloaded to the phone, a full lesson (170 XP, 100%) and "Saved to your account" from the laptop server. The emulator found bug 26. It was slow because the laptop had under 1 GB of free memory, so the microphone, real audio output and the Play Protect screens were not tried there.
+
+**Tooling notes.** `build_apk.ps1` uses Android Studio's JDK 21 (the PC's JDK 23 is too new for this Gradle) and the existing Gradle cache, so no large download was needed. The Android emulator crashed once and was very slow because the laptop had under 1 GB of free memory.
+
+### Still open after this round
+
+1. **The app has not been tried on a real phone.** See the checklist in the README. The real microphone, the Play Protect wording and the phone reaching the laptop across your Wi-Fi are unchecked.
+2. **The app is debug-signed**, so Android asks to allow installs from your browser. A Play Store release needs a signing key and a hosted server.
+3. **The server address is baked in at build time** (the laptop's Wi-Fi address when the app was built). If it changes, the app shows "can't reach it" and lets you type the new one; `tools/run_phone.ps1` rebuilds the app automatically with the new default.
+4. **HTTP, not HTTPS.** The app allows plain `http` to reach the laptop. That is fine on a home network and not for the internet.
+5. **`apk/nihon.apk` is committed in git** from an earlier commit. It is now in `.gitignore`, but already-tracked files stay tracked until you run `git rm --cached apk/nihon.apk`. I did not touch your git history.
+6. **`npm audit` shows moderate issues in build tools only** (`esbuild`/`vite` dev server, `glob`/`minimatch` inside the service-worker builder, `tar` inside the Capacitor CLI). They are not in the app that runs on the phone or the laptop (`npm audit --omit=dev` is clean). Fixing the `vite` one needs a major upgrade (vite 8), so I left it.
+7. **Android only.** An iPhone app needs a Mac.

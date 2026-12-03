@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, List, Optional
+from typing import Any, List
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -67,12 +67,13 @@ def pack(level: str, response: Response, ctx: Ctx = Depends(require_onboarded)):
 
 @router.post("/attempt/{attempt_id}/answer", dependencies=[Depends(rate_limit("answer", 240, 60))])
 def answer(attempt_id: str, body: AnswerIn, ctx: Ctx = Depends(require_onboarded), db: Session = Depends(get_session)):
-    a = _attempt(db, attempt_id, ctx)
-    try:
-        out = A.apply_answer(db, ctx.user, a, body.exercise_id, body.answer, body.skipped)
-    except A.AnswerError as e:
-        raise HTTPException(e.status, e.code)
-    db.commit()
+    with A.attempt_lock(attempt_id):
+        a = _attempt(db, attempt_id, ctx)
+        try:
+            out = A.apply_answer(db, ctx.user, a, body.exercise_id, body.answer, body.skipped)
+        except A.AnswerError as e:
+            raise HTTPException(e.status, e.code)
+        db.commit()
     return out
 
 
@@ -95,20 +96,21 @@ def pair(attempt_id: str, body: PairIn, ctx: Ctx = Depends(require_onboarded), d
 
 @router.post("/attempt/{attempt_id}/complete")
 def complete(attempt_id: str, ctx: Ctx = Depends(require_onboarded), db: Session = Depends(get_session)):
-    a = _attempt(db, attempt_id, ctx)
-    if a.status == "failed":
-        raise HTTPException(409, "attempt_failed")
-    extra = None
-    if a.status == "active":
-        try:
-            extra = A.finalize(db, ctx.user, a)
-        except A.AnswerError as e:
-            raise HTTPException(e.status, e.code)
+    with A.attempt_lock(attempt_id):  # two quick "complete" calls must pay the bonus once
+        a = _attempt(db, attempt_id, ctx)
+        if a.status == "failed":
+            raise HTTPException(409, "attempt_failed")
+        extra = None
+        if a.status == "active":
+            try:
+                extra = A.finalize(db, ctx.user, a)
+            except A.AnswerError as e:
+                raise HTTPException(e.status, e.code)
+            db.commit()
+        s = A.summary(db, ctx.user, a)
+        if extra:
+            s["streak"] = extra["streak"]
         db.commit()
-    s = A.summary(db, ctx.user, a)
-    if extra:
-        s["streak"] = extra["streak"]
-    db.commit()
     return s
 
 
@@ -144,6 +146,11 @@ def sync_attempts(body: SyncIn, ctx: Ctx = Depends(get_ctx), db: Session = Depen
 
     The phone only sends what the learner answered; any XP it showed was provisional.
     """
+    with A.attempt_lock("sync:" + ctx.user.id):
+        return _sync(body, ctx, db)
+
+
+def _sync(body: SyncIn, ctx: Ctx, db: Session):
     results = []
     n = now()
     for item in sorted(body.attempts, key=lambda x: x.finished_at):
