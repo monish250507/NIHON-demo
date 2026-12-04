@@ -18,3 +18,4 @@ pillow==11.3.0
 # development and tests
 pytest==8.4.2
 pyflakes==3.4.0
+

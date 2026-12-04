@@ -3,7 +3,13 @@
 A Duolingo-style app for learning Japanese: short lessons for JLPT N5 to N1, XP, hearts, streaks and a study-buddy chatbot.
 FastAPI backend, React (Vite) web app, and an **Android app** (Capacitor) that talks to the server running on your laptop.
 
-More detail: [plan.md](plan.md) (design), [guardrails.md](guardrails.md) (what the AI may and may not do), [problems.md](problems.md) (bugs found, fixes, open issues).
+| Document | What is in it |
+|---|---|
+| [plan.md](plan.md) | The original design: users, lessons, system design, auth, caching |
+| [architecture.md](architecture.md) | **Architecture diagrams**: the whole system, a request, login, a lesson, chat guardrails, deployment |
+| [production.md](production.md) | **Production-ready plan**: what it takes to run this for real users, in phases, with a checklist |
+| [guardrails.md](guardrails.md) | What the AI may and may not do |
+| [problems.md](problems.md) | Bugs found, fixes, open issues, and what was checked |
 
 ---
 
@@ -86,6 +92,8 @@ How to get the file onto a phone, any one of these:
 ```
 
 - **On the laptop** you can always use the website at **http://localhost:8000**. It needs neither the phone nor Wi-Fi.
+Diagrams of the whole system, one request, login, a lesson and the chat guardrails are in [architecture.md](architecture.md).
+
 - **The phone app** needs the laptop's server running and the phone on the **same Wi-Fi**. If the laptop cannot be reached, the app says so ("Can't reach your laptop...") with **Try again** and a way to change the server address. A lesson that was already downloaded keeps working and uploads your result later.
 
 ---
@@ -296,6 +304,10 @@ Playing a downloaded lesson works with no connection. The phone scores it with t
 
 Not available without the server: the AI chatbot (it still looks up your lesson words), new plans, first-time login, and speaking on most phones.
 
-## 8. Known limits
+## 8. Known limits, and what comes next
+
+**Tip: the laptop's Wi-Fi address can change** (most home routers do this). The app has the address from when it was built. If the phone says "can't reach it", run `tools\run_phone.ps1` (it rebuilds the app when the address changed) or type the new address in the app. A fixed address for the laptop ("DHCP reservation" in the router settings) stops it for good.
+
+To run NIHON for real users over the internet, follow [production.md](production.md).
 
 See [problems.md](problems.md). Main ones: Android only, the app is debug-signed, N4 to N1 content is unreviewed, the microphone and real audio output have not been tried on a real phone, the free edge-tts voice is an unofficial service, and memory-based caching and rate limits reset when the server restarts.

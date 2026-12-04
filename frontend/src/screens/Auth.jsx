@@ -45,7 +45,7 @@ function ServerBox({ onChange }) {
       {edit && (
         <div style={{ marginTop: 8 }}>
           <div className="field"><label htmlFor="srv">Server address</label>
-            <input id="srv" inputMode="url" autoCapitalize="none" autoCorrect="off" placeholder="http://192.168.1.6:8000" value={val} onChange={(e) => setVal(e.target.value)} /></div>
+            <input id="srv" inputMode="url" autoCapitalize="none" autoCorrect="off" placeholder="http://192.168.x.x:8000" value={val} onChange={(e) => setVal(e.target.value)} /></div>
           <small>Open <code>http://localhost:8000/phone</code> on the laptop to see the address. The phone and the laptop must be on the same Wi-Fi.</small>
           <button type="button" className="btn ghost small" style={{ marginTop: 8 }} onClick={save}>Save and test</button>
         </div>

@@ -56,13 +56,13 @@ Caveats: edge-tts is an unofficial client for Microsoft's Edge voice service, so
 2. **N4 to N1 lesson content is unreviewed.** I wrote it carefully, but a Japanese speaker should check it. Lessons show a "beta" tag. Set `SERVE_UNREVIEWED=false` to hide them.
 3. **Audio and speaking were not tested with a real Japanese voice or microphone.** The in-app browser has neither. Speech recognition only works in Chrome and Edge.
 4. **Typed answers use exact matching** (with romaji spelling variants), not LLM lenient grading.
-5. **Matching-pairs XP trusts the client's mistake count**, and `/pair` can be brute-forced. Low stakes (a few XP), but not cheat-proof.
+5. **`/pair` can be brute-forced.** (The XP no longer trusts the client's mistake count: matching always counts as clean, fixed in the Android round.) Low stakes, but not cheat-proof.
 6. **XP can be farmed by replaying a lesson.** There is no diminishing return yet.
-7. **Concurrent answers to one attempt are not locked.** Two fast requests could double-count. Fine for one user on SQLite, not for a real deployment.
+7. **The per-attempt lock lives in one process.** Fixed for one server (two fast requests no longer double-count), but with several server instances it needs Redis (see production.md, phase A).
 8. **Cache and rate limits live in memory.** They reset on restart and are not shared between workers. The `Cache` class is the swap point for Redis.
 9. **Guardrail limits:** the keyword pre-filter treats anything that mentions "what does" or "mean in" as Japanese-related and skips the cheap classifier, so an off-topic question phrased that way reaches the main model (which still has its own `on_topic` check and the output filter). The injection patterns can also block harmless text that contains "act as".
 10. **Registration says "email already taken"**, which reveals that an email is registered.
-11. **Guest accounts and abandoned lesson attempts are never cleaned up.**
+11. ~~Guest accounts and abandoned attempts were never cleaned up.~~ Fixed: the server cleans them at start-up (attempts older than 1 day, guests idle 30 days).
 12. **Google sign-in is a disabled stub.**
 13. **Python 3.9 is end-of-life.** Move to 3.11 or newer before deploying.
 
@@ -126,3 +126,16 @@ New open issues:
 5. **`apk/nihon.apk` is committed in git** from an earlier commit. It is now in `.gitignore`, but already-tracked files stay tracked until you run `git rm --cached apk/nihon.apk`. I did not touch your git history.
 6. **`npm audit` shows moderate issues in build tools only** (`esbuild`/`vite` dev server, `glob`/`minimatch` inside the service-worker builder, `tar` inside the Capacitor CLI). They are not in the app that runs on the phone or the laptop (`npm audit --omit=dev` is clean). Fixing the `vite` one needs a major upgrade (vite 8), so I left it.
 7. **Android only.** An iPhone app needs a Mac.
+
+## 6. Final check round (December 4)
+
+What was run: all 98 backend tests (pass), `pyflakes` (clean), the frontend build (passes), `tools/native_flow_check.mjs` (20 of 20 checks of the app's network code against the live server), the login page in the browser pane, `/healthz`, `/readyz`, `/phone`, and the app download over the laptop's Wi-Fi address (byte-identical to `apk/nihon.apk`, correct file type).
+
+Found and fixed:
+
+1. **The laptop's Wi-Fi address had changed again** (the app was built for `192.168.1.8`, the laptop was now `192.168.1.7`). A phone with that build would show "can't reach it". The app was rebuilt for the current address and `apk/server.txt` updated. This will keep happening on home routers that hand out changing addresses: either run `tools/run_phone.ps1` (it rebuilds when the address changed) or give the laptop a fixed address in the router ("DHCP reservation"). A domain name over HTTPS removes the problem for good (production.md, phase B).
+2. **The server-address box still showed an old example address** (`192.168.1.6`) as its hint. It now shows `http://192.168.x.x:8000`.
+
+Not verified in this round: a real phone, the real microphone, real audio output, and the Android emulator (not started, to save memory).
+
+Where the project goes next: [architecture.md](architecture.md) (diagrams) and [production.md](production.md) (what is needed to run it for real users).

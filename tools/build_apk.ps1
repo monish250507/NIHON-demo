@@ -2,7 +2,7 @@
 #
 # Usage (from the project folder):
 #   powershell -ExecutionPolicy Bypass -File tools\build_apk.ps1
-#   powershell -ExecutionPolicy Bypass -File tools\build_apk.ps1 -Server http://192.168.1.6:8000
+#   powershell -ExecutionPolicy Bypass -File tools\build_apk.ps1 -Server http://192.168.1.7:8000   (use your laptop's own Wi-Fi address)
 #
 # -Server is the address the app uses to find the server on this laptop. It is baked in as the default
 # (the app lets you change it). Without it, this laptop's Wi-Fi address is used.
