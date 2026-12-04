@@ -1,7 +1,17 @@
 # NIHON
 
+*Learn Japanese, one small win at a time.*
+
 A Duolingo-style app for learning Japanese: short lessons for JLPT N5 to N1, XP, hearts, streaks and a study-buddy chatbot.
 FastAPI backend, React (Vite) web app, and an **Android app** (Capacitor) that talks to the server running on your laptop.
+
+- **Taro, the mascot**, asks your JLPT level (N5 to N1) and a few other questions at every login. An AI writes your study plan, with guardrails and built-in fallback plans.
+- **Lesson 1 for each level** mixes 10 exercise types (new word, multiple choice, listen and choose, matching pairs, word bank, type what you hear, speak, fill in the blank, reading, dialogue).
+- **Points:** a wrong answer shows the correct answer and why, costs a heart, and comes back later for half the points. Streaks and a dashboard track progress.
+- **Sensei Taro** (chatbot) only answers Japanese-learning questions, behind five guardrail layers. Natural Japanese voice, romaji under options.
+- **Offline:** downloaded lessons play without the server, are scored on the device, and sync later.
+
+Topics: japanese, jlpt, language-learning, fastapi, react, vite, capacitor, android, pwa, offline-first, llm, openrouter, guardrails.
 
 | Document | What is in it |
 |---|---|
