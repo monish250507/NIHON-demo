@@ -17,9 +17,7 @@ Topics: japanese, jlpt, language-learning, fastapi, react, vite, capacitor, andr
 |---|---|
 | [plan.md](plan.md) | The original design: users, lessons, system design, auth, caching |
 | [architecture.md](architecture.md) | **Architecture diagrams**: the whole system, a request, login, a lesson, chat guardrails, deployment |
-| [production.md](production.md) | **Production-ready plan**: what it takes to run this for real users, in phases, with a checklist |
 | [guardrails.md](guardrails.md) | What the AI may and may not do |
-| [problems.md](problems.md) | Bugs found, fixes, open issues, and what was checked |
 
 ---
 
@@ -115,7 +113,6 @@ SAYONARA/
 ├─ README.md            this file
 ├─ plan.md              design and decisions
 ├─ guardrails.md        rules for the AI (chatbot and plan); the chat prompt is loaded from here
-├─ problems.md          bugs found, how they were fixed, what is still open
 │
 ├─ backend/             the server (Python, FastAPI)
 │  ├─ requirements.txt  Python packages
@@ -318,6 +315,5 @@ Not available without the server: the AI chatbot (it still looks up your lesson 
 
 **Tip: the laptop's Wi-Fi address can change** (most home routers do this). The app has the address from when it was built. If the phone says "can't reach it", run `tools\run_phone.ps1` (it rebuilds the app when the address changed) or type the new address in the app. A fixed address for the laptop ("DHCP reservation" in the router settings) stops it for good.
 
-To run NIHON for real users over the internet, follow [production.md](production.md).
 
-See [problems.md](problems.md). Main ones: Android only, the app is debug-signed, N4 to N1 content is unreviewed, the microphone and real audio output have not been tried on a real phone, the free edge-tts voice is an unofficial service, and memory-based caching and rate limits reset when the server restarts.
+Main limits: Android only, the app is debug-signed, N4 to N1 content is unreviewed, the microphone and real audio output have not been tried on a real phone, the free edge-tts voice is an unofficial service, and memory-based caching and rate limits reset when the server restarts.

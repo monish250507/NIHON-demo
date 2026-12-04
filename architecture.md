@@ -163,7 +163,6 @@ flowchart LR
     end
 ```
 
-The step-by-step path from "Today" to "Production target" is in [production.md](production.md).
 
 ## 7. Folder map
 
